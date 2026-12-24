@@ -235,12 +235,46 @@
       autocomplete: authMode === "register" ? "new-password" : "current-password",
       required: true
     });
-    var avatarInput = el("input", {
-      class: "input cs-input",
-      type: "url",
-      name: "avatarUrl",
-      placeholder: "https://… (optional)"
+    var selectedAvatarData = "";
+    var avatarPreview = el("div", {}, [
+      avatarNode({ username: "?", avatarUrl: "" }, "cs-avatar--sm")
+    ]);
+    var avatarFileInput = el("input", {
+      class: "cs-file-input",
+      type: "file",
+      accept: "image/png,image/jpeg,image/webp,image/gif"
     });
+    avatarFileInput.addEventListener("change", function () {
+      var file = avatarFileInput.files && avatarFileInput.files[0];
+      if (!file) return;
+      resizeImageFile(file)
+        .then(function (dataUrl) {
+          selectedAvatarData = dataUrl;
+          ui.clear(avatarPreview);
+          avatarPreview.appendChild(
+            avatarNode({ username: usernameInput.value.trim() || "?", avatarUrl: dataUrl }, "cs-avatar--sm")
+          );
+        })
+        .catch(function (err) {
+          ui.toast(err.message || "Could not load image.");
+        });
+    });
+    var avatarRemoveBtn = el(
+      "button",
+      {
+        class: "cs-link-btn t-body-sm",
+        type: "button",
+        onclick: function () {
+          selectedAvatarData = "";
+          avatarFileInput.value = "";
+          ui.clear(avatarPreview);
+          avatarPreview.appendChild(
+            avatarNode({ username: usernameInput.value.trim() || "?", avatarUrl: "" }, "cs-avatar--sm")
+          );
+        }
+      },
+      ["Remove"]
+    );
     var submitBtn = el(
       "button",
       { class: "btn btn--primary btn--full", type: "submit" },
@@ -264,9 +298,16 @@
         passwordInput
       ]),
       authMode === "register"
-        ? el("label", { class: "cs-field" }, [
-            el("span", { class: "t-body-sm", text: "Profile picture URL (optional)" }),
-            avatarInput
+        ? el("div", { class: "cs-field" }, [
+            el("span", { class: "t-body-sm", text: "Profile picture (optional)" }),
+            el("div", { class: "cs-inline-actions" }, [
+              avatarPreview,
+              el("label", { class: "btn btn--ghost btn--sm", style: "cursor:pointer" }, [
+                "Choose Photo",
+                avatarFileInput
+              ]),
+              avatarRemoveBtn
+            ])
           ])
         : null,
       submitBtn
@@ -284,7 +325,7 @@
               username: usernameInput.value.trim(),
               email: emailInput.value.trim(),
               password: passwordInput.value,
-              avatarUrl: avatarInput.value.trim()
+              avatarUrl: selectedAvatarData
             }
           : {
               email: emailInput.value.trim(),
