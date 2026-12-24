@@ -15,11 +15,50 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: "256kb" }));
 
+let lastDbError = null;
+let connectPromise = null;
+
+function getMongoUri() {
+  return (process.env.MONGODB_URI || "").trim().replace(/^["']|["']$/g, "");
+}
+
+async function connectMongo() {
+  if (mongoose.connection.readyState === 1) return true;
+  if (connectPromise) return connectPromise;
+
+  const uri = getMongoUri();
+  if (!uri) {
+    lastDbError = "MONGODB_URI is not set.";
+    return false;
+  }
+
+  connectPromise = mongoose
+    .connect(uri, { serverSelectionTimeoutMS: 10000 })
+    .then(() => {
+      lastDbError = null;
+      console.log("[cinescope] Connected to MongoDB");
+      return true;
+    })
+    .catch((err) => {
+      lastDbError = err && err.message ? String(err.message) : "Connection failed";
+      console.error("[cinescope] MongoDB connection failed:", lastDbError);
+      return false;
+    })
+    .finally(() => {
+      connectPromise = null;
+    });
+
+  return connectPromise;
+}
+
 // Health check
 app.get("/api/health", (req, res) => {
   res.json({
     ok: true,
     dbConnected: mongoose.connection.readyState === 1,
+    dbConfigured: Boolean(getMongoUri()),
+    dbReadyState: mongoose.connection.readyState,
+    dbError: mongoose.connection.readyState === 1 ? null : lastDbError,
     tmdbConfigured: Boolean(
       (process.env.TMDB_READ_TOKEN || "").trim() ||
       (process.env.TMDB_API_KEY || "").trim()
@@ -34,7 +73,10 @@ app.use("/api/tmdb", tmdbRoutes);
 app.use("/api/omdb", omdbRoutes);
 
 // Database-backed API routes guard when MONGODB_URI is not configured yet
-function requireDb(req, res, next) {
+async function requireDb(req, res, next) {
+  if (mongoose.connection.readyState !== 1) {
+    await connectMongo();
+  }
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({
       error: "Database is not connected. Please configure MONGODB_URI in .env."
@@ -58,14 +100,8 @@ app.get("/index.html", (req, res) => {
 });
 
 async function start() {
-  const uri = (process.env.MONGODB_URI || "").trim();
-  if (uri) {
-    try {
-      await mongoose.connect(uri);
-      console.log("[cinescope] Connected to MongoDB");
-    } catch (err) {
-      console.error("[cinescope] MongoDB connection failed:", err.message);
-    }
+  if (getMongoUri()) {
+    await connectMongo();
   } else {
     console.warn("[cinescope] MONGODB_URI is not set — running with TMDB proxy & static frontend only.");
   }
