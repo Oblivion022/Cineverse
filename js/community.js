@@ -1677,6 +1677,29 @@
           ])
         );
 
+        if (ratings.length) {
+          var ratList = el("div", { class: "cs-activity-list" });
+          ratings.slice(0, 12).forEach(function (rat) {
+            var titleNode = el("span", { class: "t-body-sm", text: "Movie #" + rat.movieId });
+            var row = el("a", { class: "cs-activity-item", href: "#/movie/" + rat.movieId }, [
+              titleNode,
+              el("span", { class: "cs-review__rating", text: "★ " + rat.score + "/5" })
+            ]);
+            ratList.appendChild(row);
+            if (global.CineScopeApi && typeof global.CineScopeApi.movie === "function") {
+              global.CineScopeApi.movie(rat.movieId)
+                .then(function (m) {
+                  if (m && m.title) {
+                    titleNode.textContent = m.title + (m.year ? " (" + m.year + ")" : "");
+                  }
+                })
+                .catch(function () {});
+            }
+          });
+          activityHost.appendChild(el("h3", { class: "t-title", text: "Your Ratings" }));
+          activityHost.appendChild(ratList);
+        }
+
         if (reviews.length) {
           var revList = el("div", { class: "cs-activity-list" });
           reviews.slice(0, 6).forEach(function (rev) {
