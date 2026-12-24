@@ -278,17 +278,6 @@
         media.style.background = "linear-gradient(140deg, var(--surface-high), var(--surface))";
       }
 
-      var posterUrl = api.posterUrl(movie, true);
-      var poster = posterUrl
-        ? el("div", { class: "hero__poster" }, [
-            el("img", {
-              src: posterUrl,
-              alt: "Poster for " + movie.title,
-              decoding: "async"
-            })
-          ])
-        : null;
-
       var meta = el("div", { class: "hero__meta t-label" });
       if (movie.year) meta.appendChild(el("span", { text: movie.year }));
 
@@ -341,7 +330,7 @@
       var slide = el("div", { class: "hero__slide", "aria-hidden": idx === 0 ? "false" : "true" }, [
         media,
         el("div", { class: "hero__inner wrap" }, [
-          el("div", { class: "hero__content" }, [body, poster])
+          el("div", { class: "hero__content" }, [body])
         ])
       ]);
 
