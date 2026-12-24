@@ -734,8 +734,21 @@
       ratings: { average: 0, total: 0, userRating: null },
       reviews: [],
       omdb: null,
+      providers: null,
       sortBy: "newest"
     };
+
+    function loadProviders() {
+      if (!global.CineScopeApi || typeof global.CineScopeApi.watchProviders !== "function") return;
+      global.CineScopeApi.watchProviders(movie.id)
+        .then(function (data) {
+          state.providers = data;
+          if (document.body.contains(section)) render();
+        })
+        .catch(function () {
+          state.providers = null;
+        });
+    }
 
     function loadOmdb() {
       var query = movie.imdbId
@@ -996,6 +1009,37 @@
           ]
         )
       ]);
+
+      if (state.providers) {
+        var provList = (state.providers.flatrate && state.providers.flatrate.length)
+          ? state.providers.flatrate
+          : (state.providers.rent && state.providers.rent.length)
+            ? state.providers.rent
+            : [];
+        if (provList.length) {
+          tickets.appendChild(
+            el("div", { class: "cs-providers" }, [
+              el("span", {
+                class: "t-label muted",
+                text: state.providers.flatrate && state.providers.flatrate.length ? "Streaming On" : "Rent / Buy On"
+              }),
+              el(
+                "div",
+                { class: "cs-providers__list" },
+                provList.map(function (p) {
+                  var logoUrl = p.logoPath
+                    ? global.CineScopeApi.imageUrl(p.logoPath, "w92")
+                    : "";
+                  return el("span", { class: "cs-provider-badge" }, [
+                    logoUrl ? el("img", { src: logoUrl, alt: p.name, loading: "lazy" }) : null,
+                    p.name
+                  ]);
+                })
+              )
+            ])
+          );
+        }
+      }
 
       var items = computeVibeBreakdown(movie);
       if (!items.length) return tickets;
@@ -1420,6 +1464,7 @@
 
     load();
     loadOmdb();
+    loadProviders();
   }
 
   /* -------------------------------------------------------- profile view */
@@ -1589,15 +1634,72 @@
         });
     });
 
+    var activityHost = el("div", { class: "panel stack", style: "gap:14px" }, [
+      el("h2", { class: "t-headline", text: "Your Activity" }),
+      el("p", { class: "t-body-sm muted", text: "Loading activity…" })
+    ]);
+
     container.appendChild(
       el("div", { class: "wrap wrap--narrow stack", style: "padding-top:32px" }, [
         el("header", { class: "pagehead" }, [
           el("h1", { class: "t-display", text: "Your Profile" }),
-          el("p", { class: "t-body", text: "Manage your CineScope account." })
+          el("p", { class: "t-body", text: "Manage your Cineverse account." })
         ]),
-        form
+        form,
+        activityHost
       ])
     );
+
+    apiFetch("/api/auth/activity")
+      .then(function (data) {
+        if (!document.body.contains(activityHost)) return;
+        ui.clear(activityHost);
+
+        var ratings = Array.isArray(data.ratings) ? data.ratings : [];
+        var reviews = Array.isArray(data.reviews) ? data.reviews : [];
+        var wlCount = Number(data.watchlistCount) || 0;
+
+        activityHost.appendChild(el("h2", { class: "t-headline", text: "Your Activity" }));
+        activityHost.appendChild(
+          el("div", { class: "cs-activity-stats" }, [
+            el("a", { class: "cs-stat-tile", href: "#/my-list" }, [
+              el("span", { class: "cs-stat-tile__value", text: String(wlCount) }),
+              el("span", { class: "t-body-sm muted", text: "Watchlist" })
+            ]),
+            el("div", { class: "cs-stat-tile" }, [
+              el("span", { class: "cs-stat-tile__value", text: String(ratings.length) }),
+              el("span", { class: "t-body-sm muted", text: "Ratings" })
+            ]),
+            el("div", { class: "cs-stat-tile" }, [
+              el("span", { class: "cs-stat-tile__value", text: String(reviews.length) }),
+              el("span", { class: "t-body-sm muted", text: "Reviews" })
+            ])
+          ])
+        );
+
+        if (reviews.length) {
+          var revList = el("div", { class: "cs-activity-list" });
+          reviews.slice(0, 6).forEach(function (rev) {
+            revList.appendChild(
+              el("a", { class: "cs-activity-item", href: "#/movie/" + rev.movieId }, [
+                el("span", { class: "t-body-sm", text: rev.body.length > 110 ? rev.body.slice(0, 110) + "…" : rev.body }),
+                el("span", { class: "t-body-sm muted", text: "♥ " + rev.likeCount })
+              ])
+            );
+          });
+          activityHost.appendChild(el("h3", { class: "t-title", text: "Recent Reviews" }));
+          activityHost.appendChild(revList);
+        } else {
+          activityHost.appendChild(
+            el("p", { class: "t-body-sm muted", text: "No reviews yet. Visit any movie page to share your thoughts." })
+          );
+        }
+      })
+      .catch(function () {
+        if (!document.body.contains(activityHost)) return;
+        ui.clear(activityHost);
+        activityHost.appendChild(el("p", { class: "t-body-sm muted", text: "Could not load activity right now." }));
+      });
   }
 
   /* --------------------------------------------------------------- init */

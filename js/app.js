@@ -51,10 +51,99 @@
     var mobileButton = document.getElementById("mobile-search-btn");
 
     if (form && input) {
-      // Submit-based search, per the Stitch design — Enter and the button
-      // both go through here, and no request fires while typing.
+      var suggestBox = document.createElement("div");
+      suggestBox.className = "cs-suggest";
+      suggestBox.hidden = true;
+      form.appendChild(suggestBox);
+
+      var suggestTimer = null;
+      var suggestSeq = 0;
+
+      function hideSuggestions() {
+        suggestBox.hidden = true;
+        suggestBox.innerHTML = "";
+      }
+
+      function renderSuggestions(items) {
+        suggestBox.innerHTML = "";
+        if (!items || !items.length) {
+          hideSuggestions();
+          return;
+        }
+        items.slice(0, 5).forEach(function (movie) {
+          var posterUrl = global.CineScopeApi.posterUrl(movie, false);
+          var link = document.createElement("a");
+          link.className = "cs-suggest__item";
+          link.href = "#/movie/" + movie.id;
+
+          if (posterUrl) {
+            var img = document.createElement("img");
+            img.className = "cs-suggest__poster";
+            img.src = posterUrl;
+            img.alt = "";
+            img.loading = "lazy";
+            link.appendChild(img);
+          } else {
+            var ph = document.createElement("span");
+            ph.className = "cs-suggest__poster cs-suggest__poster--empty";
+            link.appendChild(ph);
+          }
+
+          var info = document.createElement("span");
+          info.className = "cs-suggest__info";
+          var titleEl = document.createElement("span");
+          titleEl.className = "cs-suggest__title";
+          titleEl.textContent = movie.title;
+          var metaEl = document.createElement("span");
+          metaEl.className = "cs-suggest__meta";
+          var parts = [];
+          if (movie.year) parts.push(movie.year);
+          if (movie.rating > 0) parts.push("★ " + movie.rating.toFixed(1));
+          metaEl.textContent = parts.join(" · ");
+          info.appendChild(titleEl);
+          info.appendChild(metaEl);
+          link.appendChild(info);
+
+          link.addEventListener("click", function () {
+            hideSuggestions();
+          });
+
+          suggestBox.appendChild(link);
+        });
+        suggestBox.hidden = false;
+      }
+
+      input.addEventListener("input", function () {
+        var term = input.value.trim();
+        if (suggestTimer) clearTimeout(suggestTimer);
+        if (term.length < 2) {
+          hideSuggestions();
+          return;
+        }
+        var mySeq = (suggestSeq += 1);
+        suggestTimer = setTimeout(function () {
+          global.CineScopeApi.search(term, 1)
+            .then(function (result) {
+              if (mySeq !== suggestSeq) return;
+              renderSuggestions(result && result.items ? result.items : []);
+            })
+            .catch(function () {
+              if (mySeq === suggestSeq) hideSuggestions();
+            });
+        }, 280);
+      });
+
+      document.addEventListener("click", function (event) {
+        if (!form.contains(event.target)) hideSuggestions();
+      });
+
+      input.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") hideSuggestions();
+      });
+
       form.addEventListener("submit", function (event) {
         event.preventDefault();
+        hideSuggestions();
         var term = input.value.trim();
         if (!term) {
           input.focus();
