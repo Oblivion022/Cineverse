@@ -39,9 +39,18 @@
 
   /** Set while the My List view is mounted; released when any view takes over. */
   var myListSubscription = null;
+  var heroIntervalId = null;
+
+  function clearHeroTimer() {
+    if (heroIntervalId) {
+      global.clearInterval(heroIntervalId);
+      heroIntervalId = null;
+    }
+  }
 
   function nextToken() {
     renderToken += 1;
+    clearHeroTimer();
     if (myListSubscription) {
       store.off("watchlist:change", myListSubscription);
       myListSubscription = null;
@@ -251,70 +260,160 @@
 
   /* ---------------------------------------------------------- home view */
 
-  function heroBlock(movie) {
-    var backdrop = api.backdropUrl(movie);
+  function heroBlock(movies) {
+    var slidesData = Array.isArray(movies) ? movies.filter(Boolean) : [movies].filter(Boolean);
+    if (!slidesData.length) return el("section", { class: "hero" });
 
-    var media = el("div", { class: "hero__media" });
-    if (backdrop) {
-      media.style.backgroundImage = "url('" + backdrop + "')";
-    } else {
-      media.style.background = "linear-gradient(140deg, var(--surface-high), var(--surface))";
-    }
+    var currentIndex = 0;
+    var paused = false;
 
-    var meta = el("div", { class: "hero__meta t-label" });
-    if (movie.year) meta.appendChild(el("span", { text: movie.year }));
+    var track = el("div", { class: "hero__track" });
 
-    var genres = store.genreNames(movie.genreIds, 1);
-    if (genres.length) {
-      if (meta.childNodes.length) meta.appendChild(el("span", { class: "hero__dot" }));
-      meta.appendChild(el("span", { class: "metachip", text: genres[0] }));
-    }
+    slidesData.forEach(function (movie, idx) {
+      var backdrop = api.backdropUrl(movie);
+      var media = el("div", { class: "hero__slide-bg" });
+      if (backdrop) {
+        media.style.backgroundImage = "url('" + backdrop + "')";
+      } else {
+        media.style.background = "linear-gradient(140deg, var(--surface-high), var(--surface))";
+      }
 
-    var rating = ui.formatRating(movie.rating);
-    if (rating) {
-      if (meta.childNodes.length) meta.appendChild(el("span", { class: "hero__dot" }));
-      meta.appendChild(
-        el("span", { class: "hero__rating" }, [icon("star", "icon--fill icon--xs"), rating + "/10"])
-      );
-    }
+      var posterUrl = api.posterUrl(movie, true);
+      var poster = posterUrl
+        ? el("div", { class: "hero__poster" }, [
+            el("img", {
+              src: posterUrl,
+              alt: "Poster for " + movie.title,
+              decoding: "async"
+            })
+          ])
+        : null;
 
-    var saveButton = el(
-      "button",
-      { class: "btn btn--ghost", type: "button" },
-      []
-    );
+      var meta = el("div", { class: "hero__meta t-label" });
+      if (movie.year) meta.appendChild(el("span", { text: movie.year }));
 
-    function syncSave() {
-      var saved = store.isSaved(movie.id);
-      ui.clear(saveButton);
-      saveButton.appendChild(icon(saved ? "check" : "add"));
-      saveButton.appendChild(document.createTextNode(saved ? "In My List" : "Add to My List"));
-      saveButton.setAttribute("aria-pressed", saved ? "true" : "false");
-    }
+      var genres = store.genreNames(movie.genreIds, 2);
+      genres.forEach(function (gName) {
+        if (meta.childNodes.length) meta.appendChild(el("span", { class: "hero__dot" }));
+        meta.appendChild(el("span", { class: "metachip", text: gName }));
+      });
 
-    saveButton.addEventListener("click", function () {
-      store.toggleWatchlist(movie);
+      var rating = ui.formatRating(movie.rating);
+      if (rating) {
+        if (meta.childNodes.length) meta.appendChild(el("span", { class: "hero__dot" }));
+        meta.appendChild(
+          el("span", { class: "hero__rating" }, [icon("star", "icon--fill icon--xs"), rating + "/10"])
+        );
+      }
+
+      var saveButton = el("button", { class: "btn btn--ghost", type: "button" }, []);
+
+      function syncSave() {
+        var saved = store.isSaved(movie.id);
+        ui.clear(saveButton);
+        saveButton.appendChild(icon(saved ? "check" : "add"));
+        saveButton.appendChild(document.createTextNode(saved ? "In My List" : "Add to My List"));
+        saveButton.setAttribute("aria-pressed", saved ? "true" : "false");
+      }
+
+      saveButton.addEventListener("click", function () {
+        store.toggleWatchlist(movie);
+      });
+
+      ui.registerWatchlistNode(saveButton, movie.id, syncSave);
+
+      var body = el("div", { class: "hero__body" }, [
+        el("span", { class: "t-label hero__eyebrow", text: "Featured" }),
+        el(idx === 0 ? "h1" : "h2", { class: "t-display hero__title", text: movie.title }),
+        meta,
+        movie.overview
+          ? el("p", { class: "t-body hero__overview clamp-3", text: movie.overview })
+          : null,
+        el("div", { class: "hero__actions" }, [
+          el("a", { class: "btn btn--primary", href: "#/movie/" + movie.id }, [
+            icon("play_arrow", "icon--fill"),
+            "View Details"
+          ]),
+          saveButton
+        ])
+      ]);
+
+      var slide = el("div", { class: "hero__slide", "aria-hidden": idx === 0 ? "false" : "true" }, [
+        media,
+        el("div", { class: "hero__inner wrap" }, [
+          el("div", { class: "hero__content" }, [body, poster])
+        ])
+      ]);
+
+      track.appendChild(slide);
     });
 
-    ui.registerWatchlistNode(saveButton, movie.id, syncSave);
+    var dotsHost = el("div", { class: "hero__dots", role: "tablist", "aria-label": "Featured movies" });
+    var dotNodes = slidesData.map(function (movie, idx) {
+      var dot = el("button", {
+        class: "hero__dotbtn" + (idx === 0 ? " is-active" : ""),
+        type: "button",
+        role: "tab",
+        "aria-selected": idx === 0 ? "true" : "false",
+        "aria-label": "Show " + movie.title,
+        onclick: function () { goTo(idx); }
+      });
+      dotsHost.appendChild(dot);
+      return dot;
+    });
 
-    var body = el("div", { class: "hero__body" }, [
-      el("span", { class: "t-label hero__eyebrow", text: "Featured" }),
-      el("h1", { class: "t-display", text: movie.title }),
-      meta,
-      movie.overview
-        ? el("p", { class: "t-body hero__overview clamp-3", text: movie.overview })
-        : null,
-      el("div", { class: "hero__actions" }, [
-        el("a", { class: "btn btn--primary", href: "#/movie/" + movie.id }, [
-          icon("play_arrow", "icon--fill"),
-          "View Details"
-        ]),
-        saveButton
-      ])
+    function goTo(index) {
+      currentIndex = (index + slidesData.length) % slidesData.length;
+      track.style.transform = "translateX(-" + currentIndex * 100 + "%)";
+
+      Array.prototype.forEach.call(track.children, function (node, idx) {
+        node.setAttribute("aria-hidden", idx === currentIndex ? "false" : "true");
+      });
+
+      dotNodes.forEach(function (dot, idx) {
+        var active = idx === currentIndex;
+        dot.classList.toggle("is-active", active);
+        dot.setAttribute("aria-selected", active ? "true" : "false");
+      });
+    }
+
+    var prevArrow = slidesData.length > 1
+      ? el("button", {
+          class: "hero__arrow hero__arrow--prev",
+          type: "button",
+          "aria-label": "Previous featured movie",
+          onclick: function () { goTo(currentIndex - 1); }
+        }, [icon("chevron_left")])
+      : null;
+
+    var nextArrow = slidesData.length > 1
+      ? el("button", {
+          class: "hero__arrow hero__arrow--next",
+          type: "button",
+          "aria-label": "Next featured movie",
+          onclick: function () { goTo(currentIndex + 1); }
+        }, [icon("chevron_right")])
+      : null;
+
+    var section = el("section", { class: "hero", "aria-label": "Featured movies" }, [
+      track,
+      prevArrow,
+      nextArrow,
+      slidesData.length > 1 ? dotsHost : null
     ]);
 
-    return el("section", { class: "hero", "aria-label": "Featured movie" }, [media, body]);
+    if (slidesData.length > 1) {
+      section.addEventListener("mouseenter", function () { paused = true; });
+      section.addEventListener("mouseleave", function () { paused = false; });
+
+      clearHeroTimer();
+      heroIntervalId = global.setInterval(function () {
+        if (paused || !document.body.contains(section)) return;
+        goTo(currentIndex + 1);
+      }, 5000);
+    }
+
+    return section;
   }
 
   function home(container) {
@@ -360,11 +459,12 @@
           new api.ApiError(api.ERROR_KINDS.INVALID, "No sections returned data");
         }
 
-        // Prefer a featured title that actually has a backdrop to sit behind.
-        var featured =
-          trending.find(function (movie) { return movie.backdropPath && movie.overview; }) ||
-          trending[0] ||
-          popular[0];
+        // Pick 6 featured movies with backdrop + overview for the Netflix-style sliding hero.
+        var pool = trending.length ? trending : popular;
+        var featured = pool
+          .filter(function (movie) { return movie.backdropPath && movie.overview; })
+          .slice(0, 6);
+        if (!featured.length) featured = pool.slice(0, 6);
 
         var sections = el("div", { class: "wrap stack", style: "padding-top:32px" });
 
